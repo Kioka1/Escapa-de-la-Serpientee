@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Juego de la Serpiente Innovador</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.2/p5.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      background: #222;
+      font-family: Arial, sans-serif;
+      color: white;
+    }
+    canvas {
+      border: 2px solid white;
+      display: none; /* Hidden until game starts */
+    }
+    #menu, #instructions, #settings, #game, #score {
+      text-align: center;
+    }
+    #menu, #instructions, #settings {
+      display: none;
+    }
+    #menu.active, #instructions.active, #settings.active, #game.active {
+      display: block;
+    }
+    #controls {
+      margin-bottom: 20px;
+    }
+    #controls label, #controls input, #controls button {
+      margin: 5px;
+      font-size: 16px;
+    }
+    #score {
+      font-size: 24px;
+      margin-bottom: 10px;
+      display: none; /* Hidden until game starts */
+    }
+    button {
+      background-color: #4CAF50;
+      color: white;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 16px;
+      margin: 10px;
+    }
+    button:hover {
+      background-color: #45a049;
+    }
+    h1 {
+      font-size: 36px;
+      margin-bottom: 20px;
+    }
+    p {
+      font-size: 18px;
+      max-width: 600px;
+      margin: 10px auto;
+    }
+  </style>
+</head>
+<body>
+  <div id="menu" class="active">
+    <h1>Escapa de la Serpiente </h1>
+    <button onclick="showInstructions()">Instrucciones</button>
+    <button onclick="showSettings()">Configuración</button>
+    <button onclick="startGame()">Iniciar Juego</button>
+  </div>
+  <div id="instructions">
+    <h1>Instrucciones</h1>
+    <p>Mueve la serpiente con el mouse para comer orbes rojos (comida) y ganar 10 puntos. Recoge power-ups (círculos coloreados) para efectos especiales:</p>
+    <p>- <strong>Cian (Velocidad)</strong>: Aumenta la velocidad por 5 segundos.</p>
+    <p>- <strong>Amarillo (Puntuación)</strong>: Suma 50 puntos.</p>
+    <p>- <strong>Magenta (Encoger)</strong>: Reduce la longitud en 2 (mínimo 1).</p>
+    <p>Evita las púas (estrellas grises) y enemigos (círculos naranjas). La velocidad aumenta con la puntuación, y aparecen más enemigos (cada 200 puntos) y púas (cada 500 puntos). ¡El juego termina si chocas contra las paredes, púas, enemigos o tu propio cuerpo!</p>
+    <button onclick="showMenu()">Volver al Menú</button>
+  </div>
+  <div id="settings">
+    <h1>Configuración</h1>
+    <div id="controls">
+      <label>Tamaño de la Arena: <input type="number" id="arenaSize" value="400" min="200" max="800"></label><br>
+      <label>Velocidad Inicial: <input type="number" id="speed" value="5" min="3" max="10"></label>
+    </div>
+    <button onclick="showMenu()">Volver al Menú</button>
+    <button onclick="startGame()">Iniciar Juego</button>
+  </div>
+  <div id="game">
+    <div id="score">Puntuación: 0</div>
+  </div>
+  <script>
+    let arenaSize = 400;
+    let baseSpeed;
+    let snake;
+    let foods = [];
+    let powerUp;
+    let traps = [];
+    let enemies = [];
+    let score = 0;
+    let gameState = 'init';
+    let powerUpTimer = 0;
+    let powerUpType = null;
+    let bgHue = 0;
+
+    // Sound effects
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSound(frequency, duration) {
+      const oscillator = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      oscillator.connect(gainNode);
+      gainNode.connect(ctx.destination);
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(frequency, ctx.currentTime);
+      gainNode.gain.setValueAtTime(0.5, ctx.currentTime);
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + duration);
+    }
+
+    function showMenu() {
+      document.getElementById('menu').classList.add('active');
+      document.getElementById('instructions').classList.remove('active');
+      document.getElementById('settings').classList.remove('active');
+      document.getElementById('game').classList.remove('active');
+      document.querySelector('canvas').style.display = 'none';
+      document.getElementById('score').style.display = 'none';
+    }
+
+    function showInstructions() {
+      document.getElementById('menu').classList.remove('active');
+      document.getElementById('instructions').classList.add('active');
+      document.getElementById('settings').classList.remove('active');
+      document.getElementById('game').classList.remove('active');
+      document.querySelector('canvas').style.display = 'none';
+      document.getElementById('score').style.display = 'none';
+    }
+
+    function showSettings() {
+      document.getElementById('menu').classList.remove('active');
+      document.getElementById('instructions').classList.remove('active');
+      document.getElementById('settings').classList.add('active');
+      document.getElementById('game').classList.remove('active');
+      document.querySelector('canvas').style.display = 'none';
+      document.getElementById('score').style.display = 'none';
+    }
+
+    function startGame() {
+      document.getElementById('menu').classList.remove('active');
+      document.getElementById('instructions').classList.remove('active');
+      document.getElementById('settings').classList.remove('active');
+      document.getElementById('game').classList.add('active');
+      document.querySelector('canvas').style.display = 'block';
+      document.getElementById('score').style.display = 'block';
+      setup();
+    }
+
+    function setup() {
+      createCanvas(arenaSize, arenaSize);
+      frameRate(60);
+      baseSpeed = parseInt(document.getElementById('speed').value);
+      arenaSize = parseInt(document.getElementById('arenaSize').value);
+      resizeCanvas(arenaSize, arenaSize);
+      snake = new Snake();
+      foods = [];
+      for (let i = 0; i < 10; i++) {
+        foods.push(new Food());
+      }
+      powerUp = new PowerUp();
+      traps = [];
+      for (let i = 0; i < 2; i++) {
+        traps.push(new Trap());
+      }
+      enemies = [];
+      gameState = 'playing';
+      score = 0;
+      powerUpTimer = 0;
+      powerUpType = null;
+      bgHue = 0;
+      document.getElementById('score').innerText = `Puntuación: ${score}`;
+    }
+
+    function draw() {
+      // Dynamic background
+      colorMode(HSB);
+      background(bgHue % 360, 50, 100);
+      bgHue += 0.5;
+      colorMode(RGB);
+
+      if (gameState === 'playing') {
+        snake.update();
+        snake.show();
+        for (let food of foods) {
+          food.show();
+        }
+        powerUp.show();
+        for (let trap of traps) {
+          trap.show();
+        }
+        for (let enemy of enemies) {
+          enemy.update();
+          enemy.show();
+        }
+
+        // Check eating food
+        for (let i = foods.length - 1; i >= 0; i--) {
+          if (snake.eat(foods[i])) {
+            score += 10;
+            playSound(440, 0.1);
+            foods.splice(i, 1);
+            foods.push(new Food());
+            snake.grow();
+          }
+        }
+
+        // Check eating power-up
+        if (snake.eat(powerUp)) {
+          score += 20;
+          playSound(880, 0.2);
+          powerUp.activate();
+          powerUp = new PowerUp();
+        }
+
+        // Update speed based on score
+        snake.speed = baseSpeed + Math.floor(score / 100) * 0.1;
+
+        // Add enemies based on score
+        let targetEnemies = Math.floor(score / 200); // 1 enemy every 200 points
+        while (enemies.length < targetEnemies) {
+          enemies.push(new Enemy());
+        }
+
+        // Add traps less frequently (every 500 points)
+        if (score % 500 === 0 && score > 0 && score !== traps.length * 500) {
+          traps.push(new Trap());
+        }
+
+        if (powerUpTimer > 0) {
+          powerUpTimer--;
+          if (powerUpTimer <= 0) {
+            powerUpType = null;
+            snake.speed = baseSpeed + Math.floor(score / 100) * 0.1; // Reset to score-based speed
+          }
+        }
+
+        // Check collisions with traps and enemies
+        for (let trap of traps) {
+          if (snake.hit(trap)) {
+            gameState = 'gameover';
+            document.getElementById('score').innerText = `¡Juego Terminado! Puntuación Final: ${score}`;
+            showMenu(); // Return to menu on game over
+            return;
+          }
+        }
+        for (let enemy of enemies) {
+          if (snake.hit(enemy)) {
+            gameState = 'gameover';
+            document.getElementById('score').innerText = `¡Juego Terminado! Puntuación Final: ${score}`;
+            showMenu(); // Return to menu on game over
+            return;
+          }
+        }
+
+        document.getElementById('score').innerText = `Puntuación: ${score}`;
+
+        if (snake.checkCollision()) {
+          gameState = 'gameover';
+          document.getElementById('score').innerText = `¡Juego Terminado! Puntuación Final: ${score}`;
+          showMenu(); // Return to menu on game over
+        }
+      }
+    }
+
+    class Snake {
+      constructor() {
+        this.body = [];
+        this.body[0] = createVector(width / 2, height / 2);
+        this.dir = createVector(0, 0);
+        this.speed = baseSpeed;
+        this.length = 5;
+        this.collided = false;
+        for (let i = 1; i < this.length; i++) {
+          this.body.push(createVector(width / 2 - i * 4, height / 2));
+        }
+      }
+
+      update() {
+        // Calculate direction towards mouse
+        let target = createVector(mouseX, mouseY);
+        this.dir = p5.Vector.sub(target, this.body[0]);
+        this.dir.normalize();
+        this.dir.mult(this.speed);
+
+        // Move head
+        let head = this.body[0].copy();
+        head.add(this.dir);
+        this.body.unshift(head);
+
+        // Remove tail if not growing
+        if (this.body.length > this.length) {
+          this.body.pop();
+        }
+
+        // Wall collision
+        if (head.x < 0 || head.x > width || head.y < 0 || head.y > height) {
+          this.collided = true;
+        }
+      }
+
+      show() {
+        noStroke();
+        fill(0, 255, 0);
+        for (let i = 0; i < this.body.length; i++) {
+          let size = 10 * (1 - i / this.body.length); // Tapered body
+          ellipse(this.body[i].x, this.body[i].y, size * 2, size * 2);
+        }
+      }
+
+      eat(obj) {
+        let d = dist(this.body[0].x, this.body[0].y, obj.x, obj.y);
+        return d < 10;
+      }
+
+      hit(obj) {
+        let d = dist(this.body[0].x, this.body[0].y, obj.x, obj.y);
+        return d < 15; // Slightly larger hitbox for traps/enemies
+      }
+
+      grow() {
+        this.length += 1;
+      }
+
+      checkCollision() {
+        if (this.collided) return true;
+        for (let i = 4; i < this.body.length; i++) { // Skip head area
+          let d = dist(this.body[0].x, this.body[0].y, this.body[i].x, this.body[i].y);
+          if (d < 10) {
+            return true;
+          }
+        }
+        return false;
+      }
+    }
+
+    class Food {
+      constructor() {
+        this.x = random(width);
+        this.y = random(height);
+      }
+
+      show() {
+        fill(255, 0, 0);
+        ellipse(this.x, this.y, 8, 8);
+      }
+    }
+
+    class PowerUp {
+      constructor() {
+        this.x = random(width);
+        this.y = random(height);
+        this.type = random(['speed', 'score', 'shrink']);
+      }
+
+      show() {
+        if (frameCount % 600 === 0) { // Respawn every 10 seconds
+          this.x = random(width);
+          this.y = random(height);
+        }
+        if (this.type === 'speed') fill(0, 255, 255);
+        else if (this.type === 'score') fill(255, 255, 0);
+        else if (this.type === 'shrink') fill(255, 0, 255);
+        ellipse(this.x, this.y, 12, 12);
+      }
+
+      activate() {
+        powerUpTimer = 300; // 5 seconds
+        powerUpType = this.type;
+        if (this.type === 'speed') {
+          snake.speed = (baseSpeed + Math.floor(score / 100) * 0.1) * 1.5;
+        } else if (this.type === 'score') {
+          score += 50;
+        } else if (this.type === 'shrink') {
+          snake.length = Math.max(1, snake.length - 2);
+          while (snake.body.length > snake.length) {
+            snake.body.pop();
+          }
+        }
+      }
+    }
+
+    class Trap {
+      constructor() {
+        this.x = random(width);
+        this.y = random(height);
+      }
+
+      show() {
+        fill(128, 128, 128); // Gray for spikes
+        drawStar(this.x, this.y, 5, 10, 5); // Draw star-shaped spike
+      }
+    }
+
+    // Function to draw a star shape
+    function drawStar(cx, cy, spikes, outerRadius, innerRadius) {
+      let rot = PI / 2 * 3;
+      let x = cx;
+      let y = cy;
+      let step = PI / spikes;
+      beginShape();
+      for (let i = 0; i < spikes; i++) {
+        x = cx + cos(rot) * outerRadius;
+        y = cy + sin(rot) * outerRadius;
+        vertex(x, y);
+        rot += step;
+        x = cx + cos(rot) * innerRadius;
+        y = cy + sin(rot) * innerRadius;
+        vertex(x, y);
+        rot += step;
+      }
+      endShape(CLOSE);
+    }
+
+    class Enemy {
+      constructor() {
+        this.pos = createVector(random(width), random(height));
+        this.speed = 2 + Math.random() * 2; // Random speed between 2 and 4
+      }
+
+      update() {
+        // Simple AI: Move towards snake head
+        let target = snake.body[0];
+        let dir = p5.Vector.sub(target, this.pos);
+        dir.normalize();
+        dir.mult(this.speed);
+        this.pos.add(dir);
+
+        // Keep within bounds
+        this.pos.x = constrain(this.pos.x, 0, width);
+        this.pos.y = constrain(this.pos.y, 0, height);
+      }
+
+      show() {
+        fill(255, 165, 0); // Orange for enemies
+        ellipse(this.pos.x, this.pos.y, 15, 15);
+      }
+    }
+
+    function windowResized() {
+      if (gameState === 'playing') {
+        resizeCanvas(arenaSize, arenaSize);
+      }
+    }
+  </script>
+</body>
+</html>
